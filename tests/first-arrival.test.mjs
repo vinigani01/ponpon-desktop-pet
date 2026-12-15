@@ -372,3 +372,71 @@ test('Scenario 10: Clean installation on a new Windows user profile triggers fre
   assert.equal(svcB.getSnapshot().status, 'in_progress');
   assert.equal(svcB.getSnapshot().stage, 'arrival_1');
 });
+
+test('Scenario 11: Fresh NSIS installer receipt starts first-arrival intro even when dev/preview Logs & SessionData already existed', () => {
+  const appDataDir = makeTempDir('ponpon-dev-then-install-');
+  const userDataDir = path.join(appDataDir, 'PonponDesktopPet');
+  fs.mkdirSync(path.join(userDataDir, 'Logs'), { recursive: true });
+  fs.mkdirSync(path.join(userDataDir, 'SessionData'), { recursive: true });
+  fs.writeFileSync(path.join(userDataDir, 'Logs', 'startup.log'), '[INFO] prior npm start\n', 'utf8');
+  fs.writeFileSync(path.join(userDataDir, 'SessionData', 'Preferences'), '{}', 'utf8');
+
+  // Installer writes freshInstallPending receipt on fresh NSIS install
+  fs.writeFileSync(
+    path.join(userDataDir, 'install-receipt.json'),
+    JSON.stringify({ upgradedExistingInstall: false, freshInstallPending: true }),
+    'utf8'
+  );
+
+  const fakeApp = makeFakeElectronApp(appDataDir);
+  const paths = configureAppPaths(fakeApp);
+  assert.equal(paths.preExistingFootprint, true);
+
+  const svc1 = createFirstArrivalService({ app: fakeApp, preExistingFootprint: paths.preExistingFootprint });
+  const snap1 = svc1.getSnapshot();
+  assert.equal(snap1.status, 'in_progress');
+  assert.equal(snap1.stage, 'arrival_1');
+  assert.equal(snap1.reason, 'fresh-installer-receipt');
+
+  // Receipt is immediately consumed so closing/reopening or reinstalling after completion never replays
+  const consumedReceipt = JSON.parse(fs.readFileSync(path.join(userDataDir, 'install-receipt.json'), 'utf8'));
+  assert.equal(consumedReceipt.freshInstallPending, false);
+
+  svc1.updateProgress({ status: 'completed', stage: 'done', reason: 'completed-sequence' });
+
+  // Even if a future installer somehow left freshInstallPending true, user-completed intro never replays
+  fs.writeFileSync(
+    path.join(userDataDir, 'install-receipt.json'),
+    JSON.stringify({ upgradedExistingInstall: false, freshInstallPending: true }),
+    'utf8'
+  );
+  const svc2 = createFirstArrivalService({ app: fakeApp, preExistingFootprint: true });
+  assert.equal(svc2.getSnapshot().status, 'completed');
+  assert.equal(svc2.getSnapshot().reason, 'completed-sequence');
+});
+
+test('Scenario 12: Accidental dev-footprint migration recovers once when fresh NSIS installer receipt is present, then stays completed forever', () => {
+  const userDataDir = makeTempDir('ponpon-recover-migration-');
+  const storePrev = new FirstArrivalStore({ userDataDir });
+  // Simulate earlier v1.0.0 launch skipping intro due to existing Logs/SessionData
+  const skipped = storePrev.init({ preExistingFootprint: true, nowMs: 1000 });
+  assert.equal(skipped.status, 'completed');
+  assert.equal(skipped.reason, 'existing-user-migration');
+
+  // Clean reinstall writes freshInstallPending receipt
+  fs.writeFileSync(
+    path.join(userDataDir, 'install-receipt.json'),
+    JSON.stringify({ upgradedExistingInstall: false, freshInstallPending: true }),
+    'utf8'
+  );
+  const storeFixed = new FirstArrivalStore({ userDataDir });
+  const recovered = storeFixed.init({ preExistingFootprint: true, nowMs: 2000 });
+  assert.equal(recovered.status, 'in_progress');
+  assert.equal(recovered.stage, 'arrival_1');
+  assert.equal(recovered.reason, 'fresh-installer-receipt');
+
+  storeFixed.updateProgress({ status: 'completed', stage: 'done' }, 3000);
+  const storeAfter = new FirstArrivalStore({ userDataDir });
+  assert.equal(storeAfter.init({ preExistingFootprint: true, nowMs: 4000 }).status, 'completed');
+});
+

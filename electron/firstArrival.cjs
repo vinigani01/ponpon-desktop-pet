@@ -5,6 +5,44 @@ const fs = require('fs');
 const path = require('path');
 
 const STATE_FILENAME = 'first-arrival-state.json';
+const RECEIPT_FILENAME = 'install-receipt.json';
+
+function readInstallReceipt(userDataDir) {
+  if (!userDataDir || typeof userDataDir !== 'string') return null;
+  const receiptPath = path.join(userDataDir, RECEIPT_FILENAME);
+  try {
+    if (!fs.existsSync(receiptPath)) return null;
+    const raw = fs.readFileSync(receiptPath, 'utf8');
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function consumeFreshInstallReceipt(userDataDir, log) {
+  if (!userDataDir || typeof userDataDir !== 'string') return false;
+  const receiptPath = path.join(userDataDir, RECEIPT_FILENAME);
+  const tmpPath = `${receiptPath}.tmp`;
+  try {
+    const existing = readInstallReceipt(userDataDir) || {};
+    const next = {
+      ...existing,
+      upgradedExistingInstall: Boolean(existing.upgradedExistingInstall),
+      freshInstallPending: false,
+      consumedAtMs: Date.now(),
+    };
+    fs.mkdirSync(path.dirname(receiptPath), { recursive: true });
+    fs.writeFileSync(tmpPath, JSON.stringify(next, null, 2), 'utf8');
+    fs.renameSync(tmpPath, receiptPath);
+    return true;
+  } catch (err) {
+    if (typeof log === 'function') {
+      log('WARN', 'Failed to update install-receipt.json after consuming freshInstallPending', String(err));
+    }
+    return false;
+  }
+}
 
 const VALID_STAGES = new Set([
   'arrival_1',
@@ -174,6 +212,11 @@ class FirstArrivalStore {
       return this.getSnapshot();
     }
 
+    const receipt = readInstallReceipt(this.userDataDir);
+    const hasFreshInstallerReceipt = Boolean(
+      receipt && receipt.freshInstallPending === true && receipt.upgradedExistingInstall !== true
+    );
+
     const tmpPath = `${this.filePath}.tmp`;
     const fileExists = fs.existsSync(this.filePath) || fs.existsSync(tmpPath);
 
@@ -195,6 +238,35 @@ class FirstArrivalStore {
       }
 
       if (parsed) {
+        if (
+          hasFreshInstallerReceipt &&
+          parsed.status === 'completed' &&
+          parsed.reason === 'existing-user-migration'
+        ) {
+          consumeFreshInstallReceipt(this.userDataDir, this.log);
+          this.state = {
+            version: 1,
+            status: 'in_progress',
+            stage: 'arrival_1',
+            reason: 'fresh-installer-receipt',
+            installId: makeInstallId(),
+            startedAtMs: nowMs,
+            updatedAtMs: nowMs,
+            completedAtMs: null,
+            cursorContactSeen: false,
+            fedDuringIntro: false,
+          };
+          this.saveToDisk();
+          this.log('INFO', 'Honoring fresh NSIS installer receipt after prior dev/preview footprint', {
+            installId: this.state.installId,
+          });
+          return this.getSnapshot();
+        }
+
+        if (hasFreshInstallerReceipt) {
+          consumeFreshInstallReceipt(this.userDataDir, this.log);
+        }
+
         this.state = parsed;
         if (!fs.existsSync(this.filePath)) {
           this.saveToDisk();
@@ -205,6 +277,10 @@ class FirstArrivalStore {
           reason: this.state.reason,
         });
         return this.getSnapshot();
+      }
+
+      if (hasFreshInstallerReceipt) {
+        consumeFreshInstallReceipt(this.userDataDir, this.log);
       }
 
       // File existed but was unreadable/corrupted: fail safe so onboarding never replays unexpectedly
@@ -222,6 +298,27 @@ class FirstArrivalStore {
       };
       this.saveToDisk();
       this.log('WARN', 'Corrupt first-arrival state file; failing safe to completed');
+      return this.getSnapshot();
+    }
+
+    if (hasFreshInstallerReceipt) {
+      consumeFreshInstallReceipt(this.userDataDir, this.log);
+      this.state = {
+        version: 1,
+        status: 'in_progress',
+        stage: 'arrival_1',
+        reason: 'fresh-installer-receipt',
+        installId: makeInstallId(),
+        startedAtMs: nowMs,
+        updatedAtMs: nowMs,
+        completedAtMs: null,
+        cursorContactSeen: false,
+        fedDuringIntro: false,
+      };
+      this.saveToDisk();
+      this.log('INFO', 'Initialized first-arrival intro from fresh NSIS installer receipt', {
+        installId: this.state.installId,
+      });
       return this.getSnapshot();
     }
 
