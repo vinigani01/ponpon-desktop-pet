@@ -1,0 +1,163 @@
+name: Release Windows Installer
+
+on:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: write
+
+concurrency:
+  group: windows-release-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release-windows:
+    name: Build & Publish Windows Release
+    runs-on: windows-latest
+    timeout-minutes: 30
+
+    steps:
+      - name: Checkout tagged release
+        uses: actions/checkout@v4
+
+      - name: Validate release tag and package version
+        id: version_check
+        shell: pwsh
+        run: |
+          $tag = "${{ github.ref_name }}"
+          if ($tag -notmatch '^v(\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?)$') {
+            Write-Error "Invalid release tag '$tag'. Expected semantic version tag like 'v1.0.0' or 'v1.0.0-beta.1'."
+            exit 1
+          }
+          $tagVersion = $Matches[1]
+          $pkg = Get-Content -Raw -Path "package.json" | ConvertFrom-Json
+          $pkgVersion = [string]$pkg.version
+
+          if ($tagVersion -ne $pkgVersion) {
+            Write-Error "Version mismatch: git tag is '$tag' ($tagVersion) but package.json version is '$pkgVersion'. Update package.json before tagging."
+            exit 1
+          }
+
+          $isPrerelease = if ($tagVersion -match '-') { "true" } else { "false" }
+          "tag=$tag" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$pkgVersion" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "prerelease=$isPrerelease" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          Write-Host "Validated release tag $tag matching package.json version $pkgVersion (prerelease=$isPrerelease)."
+
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Run TypeScript type check
+        run: npm run lint
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Build Windows NSIS installer and Portable executable
+        shell: pwsh
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CSC_LINK) -or [string]::IsNullOrWhiteSpace($env:CSC_KEY_PASSWORD)) {
+            Remove-Item Env:CSC_LINK -ErrorAction SilentlyContinue
+            Remove-Item Env:CSC_KEY_PASSWORD -ErrorAction SilentlyContinue
+            Write-Host "No code signing certificate configured; building unsigned Windows release installers."
+          } else {
+            Write-Host "Code signing certificate detected; Authenticode signing enabled."
+          }
+
+          npm run dist:win:all
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify release artifacts and generate SHA256SUMS.txt
+        shell: pwsh
+        run: |
+          node scripts/verify-windows-artifacts.mjs --mode=dir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          node scripts/verify-windows-artifacts.mjs --mode=all --write-checksums
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload workflow build backup
+        uses: actions/upload-artifact@v4
+        with:
+          name: ponpon-release-${{ steps.version_check.outputs.tag }}
+          path: |
+            release/Ponpon-Setup-*.exe
+            release/Ponpon-Portable-*.exe
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
+
+      - name: Publish GitHub Release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          $tag = "${{ steps.version_check.outputs.tag }}"
+          $version = "${{ steps.version_check.outputs.version }}"
+          $isPrerelease = "${{ steps.version_check.outputs.prerelease }}" -eq "true"
+
+          $setupExe = "release/Ponpon-Setup-$version.exe"
+          $portableExe = "release/Ponpon-Portable-$version.exe"
+          $checksums = "release/SHA256SUMS.txt"
+
+          foreach ($asset in @($setupExe, $portableExe, $checksums)) {
+            if (-not (Test-Path -Path $asset -PathType Leaf)) {
+              Write-Error "Missing release asset: $asset"
+              exit 1
+            }
+          }
+
+          $checksumContent = (Get-Content -Raw -Path $checksums).Trim()
+          $notesLines = @(
+            "## Ponpon Desktop Pet $tag (Windows x64)",
+            "",
+            "### Downloads",
+            "- **Recommended Installer:** ``Ponpon-Setup-$version.exe`` - Standard Windows NSIS installer with custom install folder, Start Menu & Desktop shortcuts, upgrade preservation, and uninstaller.",
+            "- **Portable Executable:** ``Ponpon-Portable-$version.exe`` - Runs directly without installation.",
+            "- **Checksums:** ``SHA256SUMS.txt``",
+            "",
+            "### Windows SmartScreen Notice",
+            "If this release is not signed with a commercial Authenticode certificate, Microsoft Defender SmartScreen may display **Windows protected your PC** on first run. Choose **More info** -> **Run anyway** after verifying the SHA-256 checksum below against ``SHA256SUMS.txt``:",
+            "",
+            '```text',
+            $checksumContent,
+            '```',
+            ""
+          )
+
+          $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
+          Set-Content -Path $notesFile -Value ($notesLines -join [Environment]::NewLine) -Encoding utf8
+
+          gh release view $tag 2>$null
+          if ($LASTEXITCODE -eq 0) {
+            Write-Host "Release $tag already exists; updating assets and notes."
+            gh release upload $tag $setupExe $portableExe $checksums --clobber
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+            gh release edit $tag --notes-file $notesFile
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            Write-Host "Creating GitHub Release $tag..."
+            $createArgs = @(
+              "release", "create", $tag,
+              $setupExe, $portableExe, $checksums,
+              "--title", "Ponpon $tag",
+              "--notes-file", $notesFile,
+              "--generate-notes"
+            )
+            if ($isPrerelease) {
+              $createArgs += "--prerelease"
+            }
+            & gh @createArgs
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }

@@ -1,8 +1,11 @@
 node_modules/
-build/
 dist/
+release/
 coverage/
 .DS_Store
 *.log
+*.tsbuildinfo
 .env*
 !.env.example
+ponpon-desktop-pet.zip
+public/ponpon-desktop-pet.zip

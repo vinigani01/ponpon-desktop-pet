@@ -1,0 +1,97 @@
+name: Windows Build CI
+
+on:
+  push:
+    branches:
+      - main
+      - master
+  pull_request:
+    branches:
+      - main
+      - master
+  workflow_dispatch:
+    inputs:
+      build_portable:
+        description: "Also build portable executable alongside NSIS installer"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: windows-ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build-windows:
+    name: Build & Verify Windows x64 Installer
+    runs-on: windows-latest
+    timeout-minutes: 25
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js LTS
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "npm"
+
+      - name: Install dependencies cleanly
+        run: npm ci
+
+      - name: Run TypeScript type check
+        run: npm run lint
+
+      - name: Run automated tests
+        run: npm test
+
+      - name: Package Windows NSIS installer
+        shell: pwsh
+        env:
+          CSC_LINK: ${{ github.event_name != 'pull_request' && secrets.CSC_LINK || '' }}
+          CSC_KEY_PASSWORD: ${{ github.event_name != 'pull_request' && secrets.CSC_KEY_PASSWORD || '' }}
+        run: |
+          if ([string]::IsNullOrWhiteSpace($env:CSC_LINK) -or [string]::IsNullOrWhiteSpace($env:CSC_KEY_PASSWORD)) {
+            Remove-Item Env:CSC_LINK -ErrorAction SilentlyContinue
+            Remove-Item Env:CSC_KEY_PASSWORD -ErrorAction SilentlyContinue
+            Write-Host "Code signing secrets not set; building unsigned Windows artifacts."
+          } else {
+            Write-Host "Code signing certificate configured; Authenticode signing enabled."
+          }
+
+          $includePortable = "${{ inputs.build_portable }}" -eq "true"
+          if ($includePortable) {
+            npm run dist:win:all
+          } else {
+            npm run dist:win
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Verify packaged Windows artifacts
+        shell: pwsh
+        run: |
+          node scripts/verify-windows-artifacts.mjs --mode=dir
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+          $includePortable = "${{ inputs.build_portable }}" -eq "true"
+          if ($includePortable) {
+            node scripts/verify-windows-artifacts.mjs --mode=all --write-checksums
+          } else {
+            node scripts/verify-windows-artifacts.mjs --mode=nsis --write-checksums
+          }
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Upload Windows build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: ponpon-windows-x64-${{ github.run_number }}
+          path: |
+            release/Ponpon-Setup-*.exe
+            release/Ponpon-Portable-*.exe
+            release/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 14

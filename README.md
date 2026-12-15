@@ -24,13 +24,98 @@ npm start
 npm run dev               # Run browser preview on http://localhost:3000 (with Tray simulator & 3D Angle Inspector)
 npm run build             # Build Vite production bundle into dist/
 npm run lint              # TypeScript type-check (tsc --noEmit)
-npm test                  # Run automated state-machine, shader, and Electron structure tests
+npm test                  # Run automated state-machine, shader, arrival, and pipeline tests
 npm run generate:icon     # Generate multi-resolution assets/icon.png & assets/icon.ico
-npm run package:zip       # Create clean distributable ZIP (ponpon-desktop-pet.zip)
-npm run package:win       # Package unpacked portable Windows folder into release/
-npm run dist:win          # Build Windows NSIS installer (.exe) into release/ (run on Windows)
-npm run dist:win:portable # Build single-file portable Windows .exe into release/ (run on Windows)
+npm run dist:win          # Build Windows x64 NSIS installer (release/Ponpon-Setup-<version>.exe)
+npm run dist:win:portable # Build single-file portable .exe (release/Ponpon-Portable-<version>.exe)
+npm run dist:win:all      # Build both NSIS installer and portable .exe into release/
+npm run dist:win:dir      # Package unpacked Windows directory into release/win-unpacked/
+npm run package:zip       # Create clean source archive (ponpon-desktop-pet.zip)
 ```
+
+## Windows Packaging & Distribution
+
+Ponpon uses **electron-builder** (configuration in `package.json` under `"build"` plus custom NSIS hooks in `build/installer.nsh`) to produce native Windows x64 installers with zero external runtime prerequisites—end users do not need Node.js, npm, Electron, or build tools.
+
+- **Primary Installer:** `release/Ponpon-Setup-<version>.exe` (NSIS wizard, per-user LocalAppData install by default with custom install folder option, Start Menu shortcut, optional Desktop shortcut, uninstaller, and upgrade-safe persistence).
+- **Optional Portable Build:** `release/Ponpon-Portable-<version>.exe` (single-file standalone executable).
+- **Bundled Companion Extension:** `browser-extension/` is copied to `resources/browser-extension/` inside the installed app directory so users can load the Anti-Distraction browser extension without separate downloads.
+- **Persistent User Data:** All reminders, Break Together settings, File Drawer entries, Anti-Distraction pairings, and `first-arrival-state.json` live in `%APPDATA%\PonponDesktopPet` and are preserved across upgrades and uninstalls (`deleteAppDataOnUninstall: false`, `build/installer.nsh`).
+
+### Building Locally on Windows
+
+Run the commands below in **Windows PowerShell** from the project root:
+
+```powershell
+npm ci
+npm run lint
+npm test
+npm run dist:win
+node scripts/verify-windows-artifacts.mjs --mode=nsis --write-checksums
+```
+
+To build both the NSIS installer and the portable executable locally:
+
+```powershell
+npm run dist:win:all
+node scripts/verify-windows-artifacts.mjs --mode=all --write-checksums
+```
+
+Build outputs are placed inside `release/` (gitignored).
+
+## GitHub Actions CI & Automated Releases
+
+Two workflows live under `.github/workflows/`:
+
+### 1. Continuous Integration (`.github/workflows/windows-build.yml`)
+- **Triggers:** Every push to `main` (or `master`), pull requests targeting `main` (or `master`), and manual **Run workflow** (`workflow_dispatch`, with an optional checkbox to also build the portable `.exe`).
+- **Environment:** GitHub-hosted `windows-latest` runner with Node.js `22` LTS and npm lockfile caching.
+- **Pipeline Steps:**
+  1. `npm ci`
+  2. `npm run lint` (`tsc --noEmit`)
+  3. `npm test`
+  4. `npm run dist:win` (or `dist:win:all` if portable is enabled on manual dispatch)
+  5. `node scripts/verify-windows-artifacts.mjs` (validates `Ponpon.exe`, `resources/app.asar`, `resources/app.asar.unpacked/assets/icon.png`, `resources/browser-extension/manifest.json`, installer file size, and SHA-256 checksums)
+  6. Uploads `Ponpon-Setup-<version>.exe` (and optional portable `.exe` + `SHA256SUMS.txt`) as downloadable **Workflow Artifacts** in the GitHub Actions run summary (retained for 14 days).
+- Ordinary commits never publish public GitHub Releases.
+
+### 2. Automated Tag Releases (`.github/workflows/release-windows.yml`)
+- **Triggers:** Pushing a semantic version tag matching `v*` (for example `v1.0.0`).
+- **Safety Validation:** Fails fast unless the tag matches `vX.Y.Z` (or `vX.Y.Z-prerelease`) **and** matches `"version"` in `package.json`.
+- **Publishing:** Runs full checks (`npm ci`, `npm run lint`, `npm test`), builds both `Ponpon-Setup-<version>.exe` and `Ponpon-Portable-<version>.exe`, generates `SHA256SUMS.txt`, uploads a workflow artifact backup, and creates (or idempotently updates) the GitHub Release using `GITHUB_TOKEN`.
+
+#### How to Publish a New Version Release
+
+1. Update `"version"` in `package.json` (and keep `package-lock.json` synced with `npm install --package-lock-only`), then commit and push to `main`:
+   ```powershell
+   # Example for releasing 1.0.1
+   npm version 1.0.1 --no-git-tag-version
+   npm install --package-lock-only
+   git add package.json package-lock.json
+   git commit -m "chore: bump version to 1.0.1"
+   git push origin main
+   ```
+2. Create and push the matching `v*` tag:
+   ```powershell
+   git tag v1.0.1
+   git push origin v1.0.1
+   ```
+3. Open **GitHub -> Actions -> Release Windows Installer** to watch the build, then download the published `.exe` installers from **GitHub -> Releases**.
+
+## Required GitHub Repository Settings
+
+1. **Actions Workflow Permissions:** Open **Repository Settings -> Actions -> General -> Workflow permissions**:
+   - **Recommended:** Keep **Read repository contents and packages permissions** as the default; `.github/workflows/release-windows.yml` explicitly requests `permissions: contents: write` at workflow scope.
+   - If your organization policy restricts workflow-level elevation, switch Workflow permissions to **Read and write permissions** so `GITHUB_TOKEN` can create Releases and upload `.exe` assets.
+2. **Tag Protection (Recommended):** Under **Repository Settings -> Rules / Tag protection**, restrict `v*` tags so only maintainers can trigger public releases.
+
+## Code Signing & Windows SmartScreen
+
+- **Unsigned Builds (Default):** Without a commercial Authenticode code-signing certificate, GitHub Actions builds cleanly without errors, but Windows Defender SmartScreen will show **"Windows protected your PC"** on unfamiliar downloads until reputation is established or the file is signed. End users who download from the official GitHub Releases page and verify `SHA256SUMS.txt` can click **More info -> Run anyway**.
+- **Optional Authenticode Signing via Repository Secrets:** Both Windows workflows support standard `electron-builder` certificate injection automatically when configured in **Repository Settings -> Secrets and variables -> Actions**:
+  - `CSC_LINK` — Base64-encoded `.pfx` / `.p12` Windows code-signing certificate (or an HTTPS URL accessible to the runner).
+  - `CSC_KEY_PASSWORD` — Password for that `.pfx` / `.p12` certificate.
+  - When either secret is absent, workflows skip signing cleanly without failing. Signing secrets are never exposed on `pull_request` runs from forks.
 
 ## Architecture
 
@@ -39,6 +124,7 @@ npm run dist:win:portable # Build single-file portable Windows .exe into release
   - `reminders.cjs` — Authoritative main-process Reminders scheduler, atomic `%APPDATA%` JSON storage with `.tmp` recovery, missed-reminder handling, and silent (`silent: true`) Windows toast notifications
   - `fileDrawer.cjs` — Authoritative File Drawer store (`userData/file-drawer-state.json` lightweight metadata references), availability checks, non-destructive entry removal, and native `webContents.startDrag()` drag-out
   - `lifecycle.cjs` — Writable AppData/Temp `userData`, `sessionData`, and Chromium `disk-cache-dir` configuration + file logging (`Logs/startup.log`)
+  - `firstArrival.cjs` — Durable one-time First Installation Arrival state (`first-arrival-state.json`) & upgrade receipt preservation across updates
   - `window.cjs` — Transparent, frameless, always-on-top `BrowserWindow` with `skipTaskbar`, click-through forwarding, `ready-to-show` watchdog, and renderer crash recovery
   - `tray.cjs` — Windows System Tray menu (*Break Together* + active session controls, *Reminders*, *File Drawer*, *Feed Seed, Nap, Wake, Zoomies, Hide, Play with Ball, Resize 75–150%, Show/Hide, Restore to Center, Start with Windows, Quit*)
   - `preload.cjs` — Context-isolated `window.ponponDesktop` IPC bridge (including `webUtils.getPathForFile`)
@@ -46,7 +132,7 @@ npm run dist:win:portable # Build single-file portable Windows .exe into release
   - `breakTogether/` — `timerEngine.ts` (timestamp-based Focus/Break engine with suspend/wake recovery and duplicate/notification guards), `persistence.ts` (Electron JSON + `localStorage` fallback), `types.ts`
   - `reminders/` — `validation.ts` (strict local date/time & DST gap validation), `bubblePlacement.ts` (smart pet/signpost/screen-edge collision avoidance), `engine.ts` (browser-preview scheduler & state manager), `types.ts`
   - `fileDrawer/` — `fileIcons.ts` (category & size formatting), `drawerPlacement.ts` (mini cabinet & drawer bubble layout), `engine.ts` (browser-preview reference manager), `types.ts`
-  - `shaders/vertex.glsl` & `shaders/fragment.glsl` — GLSL ES 3.00 SDF raymarcher: continuous spine (rump, mid-back, chest, belly), cheeks, muzzle, whisker pads, cupped 3D ears, glossy eyes with happy/sleep eyelids, pink nose, 4 articulated limbs + paws, stubby tail, procedural golden-and-cream fur shading, plus 3D Wooden Arch House, Sunflower Seed (+25% desktop scale), and Red Ball
+  - `shaders/vertex.glsl` & `shaders/fragment.glsl` — GLSL ES 3.00 SDF raymarcher: continuous spine (rump, mid-back, chest, belly), cheeks, muzzle, whisker pads, cupped 3D ears, glossy eyes with happy/sleep eyelids, pink nose, 4 articulated limbs + paws, stubby tail, procedural golden-and-cream fur shading, plus 3D Wooden Arch House and Sunflower Seed (+25% desktop scale)
   - `animation/` — `poses.ts` (including Study Buddy & stretch poses), `eyes.ts` (including restrained focus cursor glance), `transitions.ts`, `locomotion.ts`, `stateMachine.ts` (centralized elapsed-time state machine with Break Together priority rules)
   - `behaviour/` — `autonomous.ts`, `feeding.ts`, `sleeping.ts` (75s auto-sleep), `interaction.ts` (petting, 1-click flinch, 3-click/2s zoomies, pickup/dangle/landing squash, 60s return greeting)
   - `renderer/` — `webgl2Engine.ts` (shader diagnostics, context-loss recovery, adaptive DPR quality tiers) & `overlay2d.ts` (whiskers, wood shavings nest, Study Buddy miniature book & ticking desk clock, floating hearts, `Zzz`, seed husks)
@@ -59,7 +145,7 @@ Break Together turns Ponpon into a calm, completely silent desk companion for si
 ### Launching & Controls
 - **System Tray / House Menu / Preview Bar:** Select **Break Together** to configure and start a session. If a session is already running, opening Break Together shows the existing active session controls rather than starting a duplicate timer.
 - **Active Tray Controls (`Break Together Controls`):** **Show Timer**, **Pause / Resume**, **Skip Current Phase**, **End Session**, and **Settings**, plus live countdown tooltip on hover.
-- **Signpost Timer beside Ponpon:** Cute miniature wooden dial & plaque driven by an independent `PET_ANCHORED ↔ SCREEN_ANCHORED` anchor controller (`MM:SS` countdown while running/paused, `Break` / `Focus` when a phase completes). Only appears while a Break Together session is active (`breakActive && phase !== 'idle'`). During **Focus**, it stands beside Ponpon, disappears while Ponpon is picked up/moved, and reappears directly beside Ponpon when settled; during **Break**, it freezes stationarily when Ponpon plays with the ball or does zoomies, detaches smoothly to a steady corner when roaming, and glides cleanly back beside Ponpon when Focus returns. Left-click pauses/resumes or starts the next phase; right-click or hover gear opens Settings.
+- **Signpost Timer beside Ponpon:** Cute miniature wooden dial & plaque driven by an independent `PET_ANCHORED ↔ SCREEN_ANCHORED` anchor controller (`MM:SS` countdown while running/paused, `Break` / `Focus` when a phase completes). Only appears while a Break Together session is active (`breakActive && phase !== 'idle'`). During **Focus**, it stands beside Ponpon, disappears while Ponpon is picked up/moved, and reappears directly beside Ponpon when settled; during **Break**, it freezes stationarily when Ponpon does zoomies, detaches smoothly to a steady corner when roaming, and glides cleanly back beside Ponpon when Focus returns. Left-click pauses/resumes or starts the next phase; right-click or hover gear opens Settings.
 
 ### Configuration Options (Saved Across Restarts)
 - **Focus duration:** Default `25` minutes (`1–120` min custom or quick presets).
@@ -72,7 +158,7 @@ Break Together turns Ponpon into a calm, completely silent desk companion for si
 
 ### Architecture Notes (Timer, Sleep/Wake, & State Priorities)
 - **Timestamp Timer Engine:** Remaining time is always calculated from `targetEndTimeMs - Date.now()` (or `remainingMsWhenPaused` while paused). Throttled rendering, minimized windows, OS restarts, and Windows sleep/wake (`powerMonitor` `suspend`/`resume`) recover accurately without resetting expired timers to full duration or firing duplicate alerts. While Windows is suspended, animations naturally pause with the OS; any phase that expired during sleep delivers its calm visual completion toast upon wake.
-- **Interaction & Animation Priority:** Active user pickup, drag, fall, and petting keep priority while staying calm during Focus. During **Focus**, seed feeding, ball play, zoomies (including triple-click & menus), autonomous wandering, and exaggerated chest-hug animations are disabled/suppressed; completion stretches/greetings wait safely until any user drag finishes. During **Break** (when enabled), Ponpon celebrates softly and explores playfully with controlled strolling, sniffing, grooming, ball play, or occasional zoomies, then winds down cleanly when Break ends or pauses.
+- **Interaction & Animation Priority:** Active user pickup, drag, fall, and petting keep priority while staying calm during Focus. During **Focus**, seed feeding, zoomies (including triple-click & menus), autonomous wandering, and exaggerated chest-hug animations are disabled/suppressed; completion stretches/greetings wait safely until any user drag finishes. During **Break** (when enabled), Ponpon celebrates softly and explores playfully with controlled strolling, sniffing, grooming, or occasional zoomies, then winds down cleanly when Break ends or pauses.
 
 ## Reminders (100% Silent)
 
@@ -99,6 +185,12 @@ Break Together turns Ponpon into a calm, completely silent desk companion for si
 
 ## Troubleshooting
 
+- **`npm ci` fails because `package-lock.json` is out of sync:** Run `npm install --package-lock-only` locally after changing dependencies in `package.json`, commit the updated `package-lock.json`, and push again.
+- **GitHub Actions fails downloading Electron or building NSIS:** Transient network issues downloading the Electron binary mirror usually clear on **Re-run failed jobs**. Confirm `build/installer.nsh`, `assets/icon.ico`, and `assets/icon.png` are committed (check `.gitignore` does not exclude `build/`).
+- **Release workflow fails on tag validation:** Ensure the pushed git tag starts with `v` followed by the exact version in `package.json` (for example, `package.json` `"version": "1.0.0"` -> `git tag v1.0.0`).
+- **Release workflow fails uploading release assets (403 Resource not accessible by integration):** Verify **Repository Settings -> Actions -> General -> Workflow permissions** allows `contents: write` for workflows.
+- **Missing files or broken tray/toast icon in packaged `.exe`:** Verify `npm run dist:win:dir` and `node scripts/verify-windows-artifacts.mjs --mode=dir` confirm `release/win-unpacked/resources/app.asar`, `resources/app.asar.unpacked/assets/icon.png`, and `resources/browser-extension/manifest.json` exist.
+- **Windows Defender SmartScreen warning:** Unsigned installers trigger SmartScreen on first launch. Click **More info -> Run anyway**, or configure `CSC_LINK` + `CSC_KEY_PASSWORD` secrets for Authenticode signing.
 - **Blank window or WebGL2 error:** Check `PonponDesktopPet/Logs/startup.log` inside `%APPDATA%`. Update your Intel/AMD/NVIDIA GPU driver so WebGL2 hardware acceleration is active.
 - **Pet moved off-screen after monitor change:** Right-click the System Tray icon -> **Restore to Center** (or double-click the tray icon).
 - **Previous Chromium cache permission errors:** Resolved automatically by `electron/lifecycle.cjs`, which creates and tests writable `SessionData` and `DiskCache` directories before `app.whenReady()`.

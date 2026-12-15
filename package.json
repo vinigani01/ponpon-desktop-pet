@@ -21,13 +21,22 @@
     "test": "tsx --test tests/*.test.mjs",
     "package:zip": "node scripts/create-zip.mjs",
     "package:win": "npm run generate:icon && npm run build && electron-packager . Ponpon --platform=win32 --arch=x64 --out=release --overwrite --icon=assets/icon.ico",
-    "dist:win": "npm run generate:icon && npm run build && electron-builder --win nsis --x64",
-    "dist:win:portable": "npm run generate:icon && npm run build && electron-builder --win portable --x64"
+    "dist:win": "npm run generate:icon && npm run build && electron-builder --win nsis --x64 --publish never",
+    "dist:win:portable": "npm run generate:icon && npm run build && electron-builder --win portable --x64 --publish never",
+    "dist:win:all": "npm run generate:icon && npm run build && electron-builder --win nsis portable --x64 --publish never",
+    "dist:win:dir": "npm run generate:icon && npm run build && electron-builder --win --x64 --dir --publish never",
+    "verify:artifacts": "node scripts/verify-windows-artifacts.mjs"
   },
   "build": {
     "appId": "com.ponpon.desktop.pet",
     "productName": "Ponpon",
+    "executableName": "Ponpon",
     "copyright": "Ponpon 3D Desktop Pet",
+    "publish": null,
+    "asar": true,
+    "asarUnpack": [
+      "assets/**"
+    ],
     "directories": {
       "output": "release"
     },
@@ -61,20 +70,26 @@
         }
       ],
       "icon": "assets/icon.ico",
-      "artifactName": "${productName}-Setup-${version}-${arch}.${ext}"
+      "requestedExecutionLevel": "asInvoker",
+      "artifactName": "${productName}-Setup-${version}.${ext}"
     },
     "nsis": {
       "oneClick": false,
       "perMachine": false,
+      "allowElevation": false,
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
       "shortcutName": "Ponpon",
+      "uninstallDisplayName": "Ponpon",
+      "installerIcon": "assets/icon.ico",
+      "uninstallerIcon": "assets/icon.ico",
+      "installerHeaderIcon": "assets/icon.ico",
       "deleteAppDataOnUninstall": false,
       "include": "build/installer.nsh"
     },
     "portable": {
-      "artifactName": "${productName}-Portable-${version}-${arch}.${ext}"
+      "artifactName": "${productName}-Portable-${version}.${ext}"
     }
   },
   "dependencies": {

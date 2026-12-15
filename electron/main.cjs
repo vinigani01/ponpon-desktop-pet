@@ -82,9 +82,19 @@ if (hasLock) {
       app.setAppUserModelId('com.ponpon.desktop.pet');
     }
 
+    const resolveAssetPath = (relativePath) => {
+      if (app.isPackaged && process.resourcesPath) {
+        const unpackedPath = path.join(process.resourcesPath, 'app.asar.unpacked', relativePath);
+        if (fs.existsSync(unpackedPath)) {
+          return unpackedPath;
+        }
+      }
+      return path.resolve(__dirname, '..', relativePath);
+    };
+
     const distHtmlPath = path.resolve(__dirname, '../dist/index.html');
     const preloadPath = path.resolve(__dirname, 'preload.cjs');
-    const iconPath = path.resolve(__dirname, '../assets/icon.png');
+    const iconPath = resolveAssetPath(path.join('assets', 'icon.png'));
 
     try {
       const gpuStatus = app.getGPUFeatureStatus();
