@@ -139,8 +139,13 @@ jobs:
           $notesFile = Join-Path $env:RUNNER_TEMP "release-notes.md"
           Set-Content -Path $notesFile -Value ($notesLines -join [Environment]::NewLine) -Encoding utf8
 
-          gh release view $tag 2>$null
-          if ($LASTEXITCODE -eq 0) {
+          $prevEap = $ErrorActionPreference
+          $ErrorActionPreference = 'Continue'
+          gh release view $tag --json id *> $null
+          $releaseExists = ($LASTEXITCODE -eq 0)
+          $ErrorActionPreference = $prevEap
+
+          if ($releaseExists) {
             Write-Host "Release $tag already exists; updating assets and notes."
             gh release upload $tag $setupExe $portableExe $checksums --clobber
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
