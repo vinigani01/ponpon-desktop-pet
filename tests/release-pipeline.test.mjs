@@ -16,6 +16,12 @@ test('.gitignore preserves build/installer.nsh and ignores release outputs', () 
   assert.equal(lines.includes('build/'), false, '.gitignore must not ignore build/ (needed for build/installer.nsh)');
   assert.ok(lines.includes('release/'), '.gitignore should ignore release/ output directory');
   assert.ok(fs.existsSync(path.resolve('build/installer.nsh')), 'build/installer.nsh must exist on disk');
+
+  const nsh = fs.readFileSync(path.resolve('build/installer.nsh'), 'utf8');
+  assert.ok(
+    nsh.includes('!ifndef BUILD_UNINSTALLER'),
+    'build/installer.nsh must guard installer-only Var declarations with !ifndef BUILD_UNINSTALLER'
+  );
 });
 
 test('package-lock.json includes Windows x64 optional dependencies required by windows-latest CI', () => {
