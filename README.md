@@ -1,6 +1,6 @@
 # Ponpon 3D Desktop Pet
 
-A volumetric, real-time WebGL2 Signed Distance Field (SDF) raymarched 3D hamster desktop companion for Windows & Electron, modeled after the original Ponpon reference videos.
+A volumetric, real-time WebGL2 Signed Distance Field (SDF) raymarched 3D hamster desktop companion for Windows & Electron.
 
 ## Runtime & Compatibility
 
