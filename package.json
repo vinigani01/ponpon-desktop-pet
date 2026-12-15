@@ -1,7 +1,7 @@
 {
   "name": "ponpon-desktop-pet",
   "private": true,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Ponpon 3D Volumetric SDF Raymarched Windows Desktop Pet",
   "author": "Ponpon",
   "main": "electron/main.cjs",
