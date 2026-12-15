@@ -1,0 +1,104 @@
+{
+  "name": "ponpon-desktop-pet",
+  "private": true,
+  "version": "1.0.0",
+  "description": "Ponpon 3D Volumetric SDF Raymarched Windows Desktop Pet",
+  "author": "Ponpon",
+  "main": "electron/main.cjs",
+  "type": "module",
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "scripts": {
+    "dev": "vite --port=3000 --host=0.0.0.0",
+    "build": "vite build",
+    "preview": "vite preview",
+    "clean": "rm -rf dist server.js release",
+    "lint": "tsc --noEmit",
+    "generate:icon": "node scripts/generate-icon.mjs",
+    "prestart": "node scripts/ensure-dist.mjs",
+    "start": "electron .",
+    "test": "tsx --test tests/*.test.mjs",
+    "package:zip": "node scripts/create-zip.mjs",
+    "package:win": "npm run generate:icon && npm run build && electron-packager . Ponpon --platform=win32 --arch=x64 --out=release --overwrite --icon=assets/icon.ico",
+    "dist:win": "npm run generate:icon && npm run build && electron-builder --win nsis --x64",
+    "dist:win:portable": "npm run generate:icon && npm run build && electron-builder --win portable --x64"
+  },
+  "build": {
+    "appId": "com.ponpon.desktop.pet",
+    "productName": "Ponpon",
+    "copyright": "Ponpon 3D Desktop Pet",
+    "directories": {
+      "output": "release"
+    },
+    "files": [
+      "dist/**/*",
+      "!dist/assets/aistudio/**/*",
+      "!dist/ponpon-desktop-pet.zip",
+      "electron/**/*",
+      "assets/icon.png",
+      "assets/icon.ico",
+      "package.json",
+      "!node_modules/**/*"
+    ],
+    "extraResources": [
+      {
+        "from": "browser-extension",
+        "to": "browser-extension",
+        "filter": [
+          "**/*",
+          "!generate-icons.mjs"
+        ]
+      }
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "assets/icon.ico",
+      "artifactName": "${productName}-Setup-${version}-${arch}.${ext}"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "createDesktopShortcut": true,
+      "createStartMenuShortcut": true,
+      "shortcutName": "Ponpon"
+    },
+    "portable": {
+      "artifactName": "${productName}-Portable-${version}-${arch}.${ext}"
+    }
+  },
+  "dependencies": {
+    "@google/genai": "^2.4.0",
+    "@tailwindcss/vite": "^4.3.3",
+    "@vitejs/plugin-react": "^6.1.1",
+    "dotenv": "^17.2.3",
+    "express": "^4.21.2",
+    "lucide-react": "^0.546.0",
+    "motion": "^12.23.24",
+    "react": "^19.0.1",
+    "react-dom": "^19.0.1",
+    "vite": "^8.3.0"
+  },
+  "devDependencies": {
+    "@electron/packager": "^20.3.1",
+    "@types/express": "^4.17.21",
+    "@types/node": "^22.14.0",
+    "@types/react": "^19.3.0",
+    "@types/react-dom": "^19.3.0",
+    "autoprefixer": "^10.4.21",
+    "electron": "^45.6.1",
+    "electron-builder": "^26.18.0",
+    "esbuild": "^0.28.0",
+    "tailwindcss": "^4.3.3",
+    "tsx": "^4.21.0",
+    "typescript": "^7.0.2"
+  }
+}

@@ -1,0 +1,32 @@
+{
+  "manifest_version": 3,
+  "name": "Ponpon Anti-Distraction Companion",
+  "version": "1.0.0",
+  "description": "Privacy-first companion for Ponpon desktop pet. Reports only the active site domain over localhost to track daily focus goals.",
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "action": {
+    "default_title": "Ponpon Companion",
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "src/background.js",
+    "type": "module"
+  },
+  "permissions": [
+    "tabs",
+    "storage",
+    "alarms"
+  ],
+  "host_permissions": [
+    "http://127.0.0.1/*"
+  ]
+}

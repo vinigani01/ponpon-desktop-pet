@@ -1,0 +1,70 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ponpon Companion</title>
+    <link rel="stylesheet" href="popup.css" />
+  </head>
+  <body>
+    <main class="card">
+      <header class="header">
+        <div class="brand">
+          <img src="../icons/icon48.png" alt="Ponpon" class="logo" />
+          <div>
+            <h1>Ponpon Companion</h1>
+            <p class="subtitle">Domain-only Anti-Distraction bridge</p>
+          </div>
+        </div>
+        <span id="statusBadge" class="badge badge-neutral">Checking...</span>
+      </header>
+
+      <section id="activeSection" class="panel">
+        <div class="row">
+          <span class="label">Current site</span>
+          <span id="currentDomain" class="value mono">—</span>
+        </div>
+        <div class="row">
+          <span class="label">Local bridge</span>
+          <span id="bridgeInfo" class="value mono">Not paired</span>
+        </div>
+        <p id="statusNote" class="note"></p>
+      </section>
+
+      <section id="pairSection" class="panel hidden">
+        <h2>Connect to Ponpon</h2>
+        <p class="help">
+          Open <strong>Anti-Distraction Mode</strong> in Ponpon, click <strong>Pair Browser Extension</strong>, and paste the one-time code below.
+        </p>
+        <form id="pairForm" class="form">
+          <label class="field">
+            <span>One-time pairing code</span>
+            <input
+              id="pairingCodeInput"
+              type="text"
+              placeholder="e.g. ABCD-2345"
+              autocomplete="off"
+              spellcheck="false"
+              maxlength="16"
+              required
+            />
+          </label>
+          <p id="pairError" class="error hidden"></p>
+          <button type="submit" id="pairBtn" class="btn btn-primary">Connect to Ponpon</button>
+        </form>
+      </section>
+
+      <section id="controlsSection" class="panel hidden">
+        <div class="actions">
+          <button type="button" id="pauseBtn" class="btn btn-secondary">Pause tracking</button>
+          <button type="button" id="unpairBtn" class="btn btn-ghost">Disconnect</button>
+        </div>
+      </section>
+
+      <footer class="footer">
+        Only the active website domain is shared locally over <code>127.0.0.1</code>. Full URLs and page contents are never collected.
+      </footer>
+    </main>
+    <script type="module" src="popup.js"></script>
+  </body>
+</html>

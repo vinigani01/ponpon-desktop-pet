@@ -1,0 +1,6 @@
+{
+  "name": "Ponpon 3D Desktop Pet",
+  "description": "Volumetric 3D WebGL2 SDF raymarched hamster desktop companion for Windows & Web with natural anatomy, smooth state-machine animations, seed feeding, house props, and system tray.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

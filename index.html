@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Ponpon 3D Desktop Pet</title>
+    <meta name="description" content="Volumetric 3D WebGL2 SDF raymarched hamster desktop companion for Windows & Web with natural anatomy, smooth animations, seed feeding, and system tray." />
+    <meta property="og:title" content="Ponpon 3D Desktop Pet" />
+    <meta property="og:description" content="Volumetric 3D WebGL2 SDF raymarched hamster desktop companion with realistic anatomy, autonomous behaviors, and Windows Electron tray integration." />
+    <meta property="og:type" content="website" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <script>
+      if (window.ponponDesktop && window.ponponDesktop.isElectron) {
+        document.documentElement.classList.add('ponpon-electron');
+      }
+    </script>
+  </head>
+  <body>
+    <div id="root"></div>
+    <script type="module" src="/src/main.tsx"></script>
+  </body>
+</html>
