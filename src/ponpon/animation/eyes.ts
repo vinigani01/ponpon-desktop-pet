@@ -51,6 +51,7 @@ export interface EyeUpdateInput {
   zoomiesHeadYaw?: number;
   zoomiesRecoveryStep?: ZoomiesRecoveryStep;
   focusQuietMode?: boolean;
+  firstArrivalCurious?: boolean;
   dragVx?: number;
   rng?: () => number;
 }
@@ -202,6 +203,10 @@ export class EyeBehaviorController {
     this.reorientCooldownSec = 2.0;
   }
 
+  public triggerCuriousPerk(): void {
+    this.earPerkPulse = Math.max(this.earPerkPulse, 0.85);
+  }
+
   private evaluateBlinkClosure(dt: number, mood: EmotionMood, rng: () => number): number {
     if (mood === 'sleeping') {
       this.blink.active = false;
@@ -335,7 +340,8 @@ export class EyeBehaviorController {
           input.ballSessionPhase
         )) ||
       Boolean(input.activeSeed && input.activeSeed.state !== 'eating') ||
-      (input.cursorIdleSec < 2.2 && !input.cursorInsidePet)
+      (input.cursorIdleSec < 2.2 && !input.cursorInsidePet) ||
+      Boolean(input.firstArrivalCurious && state === 'idle')
     ) {
       mood = 'curious';
     } else if (state === 'idle' && stateTime > 1.8) {

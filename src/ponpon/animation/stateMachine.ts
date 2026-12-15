@@ -41,6 +41,7 @@ import {
 } from '../breakTogether/signpostAnchor';
 import { DrawerAnchorController, type DrawerRepositionPhase } from '../fileDrawer/drawerAnchor';
 import type { BreakPhase, FocusPersonality } from '../breakTogether/types';
+import type { FirstArrivalBehaviorMode } from '../firstArrival/types';
 import type {
   BallEntity,
   BallGlassImpactPulse,
@@ -287,6 +288,18 @@ export class PonponStateMachine {
   private manualPickupStartY = 0;
   private manualPickupSessionId = 0;
 
+  // One-time first-installation arrival state
+  private firstArrivalActive = false;
+  private firstArrivalMode: FirstArrivalBehaviorMode = 'none';
+  private firstArrivalIdleTimer = 1.4;
+  private firstArrivalCycleStep = 0;
+  private firstArrivalHoverSec = 0;
+  private firstArrivalContactMovedPx = 0;
+  private firstArrivalLastPx = -1;
+  private firstArrivalLastPy = -1;
+  private firstArrivalLastMoveTime = 0;
+  private firstArrivalMeaningfulContact = false;
+
   constructor(width = 1280, height = 720) {
     this.width = Math.max(320, width);
     this.height = Math.max(240, height);
@@ -498,6 +511,33 @@ export class PonponStateMachine {
     if (this.breakPhase !== 'focus_complete' && this.breakPhase !== 'break_complete') return;
     if (['pickup', 'drag', 'fall', 'eat', 'pet'].includes(this.state)) return;
     this.startBreakCue('reminder_perk', 0.9);
+  }
+
+  public setFirstArrivalState(input: { active: boolean; mode: FirstArrivalBehaviorMode }): void {
+    const wasActive = this.firstArrivalActive;
+    this.firstArrivalActive = Boolean(input.active);
+    this.firstArrivalMode = this.firstArrivalActive ? input.mode : 'none';
+    if (!wasActive && this.firstArrivalActive) {
+      this.firstArrivalIdleTimer = 1.1;
+      this.firstArrivalCycleStep = 0;
+      this.firstArrivalHoverSec = 0;
+      this.firstArrivalContactMovedPx = 0;
+      this.firstArrivalMeaningfulContact = false;
+      this.sleep.resetInactivity();
+    } else if (!this.firstArrivalActive) {
+      this.firstArrivalMeaningfulContact = false;
+      this.firstArrivalHoverSec = 0;
+      this.firstArrivalContactMovedPx = 0;
+    }
+  }
+
+  public triggerFirstArrivalNotice(): void {
+    this.sleep.resetInactivity();
+    this.eyes.triggerCuriousPerk();
+  }
+
+  public hasMeaningfulFirstArrivalContact(): boolean {
+    return this.firstArrivalMeaningfulContact;
   }
 
   public setFileDropHover(active: boolean): void {
@@ -932,6 +972,29 @@ export class PonponStateMachine {
     this.cursorY = py;
     this.cursorInsidePet = overPet;
 
+    if (!overPet) {
+      this.firstArrivalHoverSec = 0;
+      this.firstArrivalContactMovedPx = 0;
+      this.firstArrivalLastPx = -1;
+      this.firstArrivalLastPy = -1;
+      this.firstArrivalLastMoveTime = this.totalTime;
+    } else if (this.firstArrivalActive) {
+      if (this.firstArrivalLastPx >= 0) {
+        const dist = Math.hypot(px - this.firstArrivalLastPx, py - this.firstArrivalLastPy);
+        const dtMove = Math.max(0.008, this.totalTime - this.firstArrivalLastMoveTime);
+        const speedPxPerSec = dist / dtMove;
+        if (speedPxPerSec < 760) {
+          this.firstArrivalContactMovedPx += dist;
+          if (this.firstArrivalContactMovedPx >= 14 * this.scale && this.firstArrivalHoverSec >= 0.08) {
+            this.firstArrivalMeaningfulContact = true;
+          }
+        }
+      }
+      this.firstArrivalLastPx = px;
+      this.firstArrivalLastPy = py;
+      this.firstArrivalLastMoveTime = this.totalTime;
+    }
+
     const inFocusQuiet = this.isInFocusQuietMode();
     const { shouldGreet } = this.interaction.notifyCursorActive();
     if (
@@ -1128,6 +1191,9 @@ export class PonponStateMachine {
     }
 
     if (overPet) {
+      if (this.firstArrivalActive) {
+        this.firstArrivalMeaningfulContact = true;
+      }
       const wasProtectedState = ['sleep', 'eat', 'pickup', 'drag', 'fall'].includes(this.state);
 
       // Wake or exit hiding on interaction
@@ -1278,6 +1344,12 @@ export class PonponStateMachine {
     this.house.bounce = Math.max(0, this.house.bounce - dt * 3.8);
 
     this.interaction.tick(dt);
+    if (this.firstArrivalActive && this.cursorInsidePet && this.visible) {
+      this.firstArrivalHoverSec += dt;
+      if (this.firstArrivalHoverSec >= 0.22) {
+        this.firstArrivalMeaningfulContact = true;
+      }
+    }
     this.feeding.updatePhysics(dt, this.floorY, this.width, this.scale);
     if (!this.kickBall.isActive()) {
       this.updateBallPhysics(dt);
@@ -1443,6 +1515,7 @@ export class PonponStateMachine {
       this.breakActive &&
       (this.breakPhase !== 'idle' && !(this.breakPhase === 'focus' && this.breakPersonality === 'sleepy'));
     const canAutoSleep =
+      !this.firstArrivalActive &&
       !blockAutoSleepByBreak &&
       ['idle', 'sniff', 'lookAround', 'groom'].includes(this.state) &&
       this.feedingPhase === 'NONE' &&
@@ -2356,6 +2429,28 @@ export class PonponStateMachine {
           }
         }
 
+        if (this.firstArrivalActive) {
+          if (this.state !== 'idle' && this.stateTime >= this.stateDuration) {
+            this.transitionTo('idle', 2.4);
+          } else if (this.state === 'idle' && this.firstArrivalMode !== 'curious_contact') {
+            this.firstArrivalIdleTimer -= dt;
+            if (this.firstArrivalIdleTimer <= 0) {
+              this.firstArrivalCycleStep = (this.firstArrivalCycleStep + 1) % 3;
+              if (this.firstArrivalCycleStep === 1) {
+                this.transitionTo('lookAround', 2.6);
+                this.firstArrivalIdleTimer = 1.6;
+              } else if (this.firstArrivalCycleStep === 2) {
+                this.transitionTo('sniff', 2.1);
+                this.firstArrivalIdleTimer = 1.8;
+              } else {
+                this.transitionTo('lookAround', 2.3);
+                this.firstArrivalIdleTimer = 2.0;
+              }
+            }
+          }
+          break;
+        }
+
         this.autonomous.tick(dt);
 
         // Voluntary curiosity approach ONLY when cursor stays far away near floor level (never spin/walk for nearby tracking)
@@ -2777,6 +2872,7 @@ export class PonponStateMachine {
       zoomiesHeadYaw: this.zoomiesOut?.headYawLead,
       zoomiesRecoveryStep: this.zoomiesOut?.recoveryStep,
       focusQuietMode: this.isInFocusQuietMode(),
+      firstArrivalCurious: this.firstArrivalActive && this.firstArrivalMode === 'lost',
       dragVx: this.dragSmoothedVx,
     });
 
@@ -3257,6 +3353,7 @@ export class PonponStateMachine {
             ? lerpPose(upright, lerpPose(quad, upright, playUprightBlend), clamp(quadBias, 0, 1))
             : upright;
         const sleepTilt = eyeCtrl.mood === 'sleepy' ? -0.08 : 0;
+        const hungryPitch = this.firstArrivalActive && this.firstArrivalMode === 'hungry' ? -0.055 : 0;
 
         const dropHoverLift = this.fileDropHover ? 0.08 : 0;
         const dropReactWave =
@@ -3279,6 +3376,7 @@ export class PonponStateMachine {
           headPitch:
             eyeCtrl.headPitchOffset +
             sleepTilt +
+            hungryPitch +
             dropHoverLift * 0.65 -
             0.06 * hopAir -
             Math.max(0, lean) * 0.12 -

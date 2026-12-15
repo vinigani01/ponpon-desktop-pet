@@ -42,6 +42,9 @@ import { PetStage } from './ponpon/ui/PetStage';
 import { ReminderSpeechBubble } from './ponpon/ui/ReminderSpeechBubble';
 import { RemindersPanel } from './ponpon/ui/RemindersPanel';
 import { TraySimulator } from './ponpon/ui/TraySimulator';
+import { FirstArrivalController } from './ponpon/firstArrival/controller';
+import { loadFirstArrivalState, saveFirstArrivalProgress } from './ponpon/firstArrival/persistence';
+import type { FirstArrivalBubble } from './ponpon/firstArrival/types';
 import type { CameraPreset, HamsterState, QualityTier, RenderDiagnostics } from './ponpon/types';
 
 export default function App() {
@@ -101,6 +104,14 @@ export default function App() {
   const [adBubbleReady, setAdBubbleReady] = useState(true);
   const previewDialogueRef = useRef<WarningDialoguePicker>(new WarningDialoguePicker());
   const lastPetBusySentRef = useRef<boolean | null>(null);
+
+  const firstArrivalControllerRef = useRef<FirstArrivalController | null>(null);
+  if (!firstArrivalControllerRef.current) {
+    firstArrivalControllerRef.current = new FirstArrivalController();
+  }
+  const [arrivalBubble, setArrivalBubble] = useState<FirstArrivalBubble | null>(null);
+  const arrivalBubbleHoveredRef = useRef(false);
+  const higherPriorityBubbleActiveRef = useRef(false);
 
   const fileDrawerEngineRef = useRef<FileDrawerEngine | null>(null);
   if (!fileDrawerEngineRef.current) {
@@ -172,6 +183,8 @@ export default function App() {
   const [petVisible, setPetVisible] = useState(true);
   const petVisibleRef = useRef(petVisible);
   petVisibleRef.current = petVisible;
+  higherPriorityBubbleActiveRef.current =
+    Boolean(activeAdWarning && adBubbleReady) || remindersSnapshot.activeBubbles.length > 0;
   const [houseVisible, setHouseVisible] = useState(true);
   const [startWithWindows, setStartWithWindows] = useState(false);
   const [diagnosticsOpen, setDiagnosticsOpen] = useState(false);
@@ -255,6 +268,79 @@ export default function App() {
       cancelled = true;
     };
   }, [syncBreakState]);
+
+  // One-time first-installation arrival sequence hydration & stepping
+  useEffect(() => {
+    let cancelled = false;
+    let intervalId: number | null = null;
+    const ctrl = firstArrivalControllerRef.current!;
+
+    void loadFirstArrivalState().then((record) => {
+      if (cancelled) return;
+      ctrl.hydrate(record);
+      if (!ctrl.isActive()) {
+        machineRef.current?.setFirstArrivalState({ active: false, mode: 'none' });
+        setArrivalBubble(null);
+        return;
+      }
+
+      let lastTickMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      let lastBubbleId: string | null = null;
+
+      const stepArrival = () => {
+        const now = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        const dt = Math.min(Math.max((now - lastTickMs) / 1000, 0), 0.1);
+        lastTickMs = now;
+        const machine = machineRef.current;
+        if (!machine) return;
+
+        const out = ctrl.step({
+          dt,
+          petVisible: petVisibleRef.current && machine.visible,
+          petState: machine.state,
+          hugPhase: machine.hugPhase,
+          feedingPhase: machine.feedingPhase,
+          hasActiveSeed: machine.feeding.hasActiveSeed(),
+          meaningfulCursorContact: machine.hasMeaningfulFirstArrivalContact(),
+          bubbleHovered: arrivalBubbleHoveredRef.current,
+          higherPriorityBubbleActive: higherPriorityBubbleActiveRef.current,
+        });
+
+        machine.setFirstArrivalState({
+          active: out.active,
+          mode: out.behaviorMode,
+        });
+        if (out.triggerCuriousNotice) {
+          machine.triggerFirstArrivalNotice();
+        }
+
+        const nextBubbleId = out.bubble?.id ?? null;
+        if (nextBubbleId !== lastBubbleId) {
+          lastBubbleId = nextBubbleId;
+          setArrivalBubble(out.bubble);
+        }
+
+        for (const patch of out.progressPatches) {
+          void saveFirstArrivalProgress(patch);
+        }
+
+        if (!out.active && intervalId !== null) {
+          window.clearInterval(intervalId);
+          intervalId = null;
+        }
+      };
+
+      stepArrival();
+      intervalId = window.setInterval(stepArrival, 80);
+    });
+
+    return () => {
+      cancelled = true;
+      if (intervalId !== null) {
+        window.clearInterval(intervalId);
+      }
+    };
+  }, []);
 
   // Reliable timestamp-based tick + minimize/restore & sleep/wake recovery
   useEffect(() => {
@@ -824,6 +910,26 @@ export default function App() {
     [isElectron]
   );
 
+  const handleDismissArrivalBubble = useCallback(() => {
+    const ctrl = firstArrivalControllerRef.current;
+    if (!ctrl || !ctrl.isActive()) {
+      setArrivalBubble(null);
+      return;
+    }
+    const patches = ctrl.dismissCurrentBubble();
+    setArrivalBubble(null);
+    if (!ctrl.isActive()) {
+      machineRef.current?.setFirstArrivalState({ active: false, mode: 'none' });
+    }
+    for (const patch of patches) {
+      void saveFirstArrivalProgress(patch);
+    }
+  }, []);
+
+  const handleArrivalBubbleHoverChange = useCallback((hovering: boolean) => {
+    arrivalBubbleHoveredRef.current = hovering;
+  }, []);
+
   const handleAddAntiDistractionSite = useCallback(
     async (input: {
       domain: string;
@@ -1222,7 +1328,8 @@ export default function App() {
         reminderBubbleActive={
           remindersSnapshot.activeBubbles.length > 0 ||
           remindersSnapshot.missedReminders.length > 0 ||
-          Boolean(activeAdWarning && adBubbleReady)
+          Boolean(activeAdWarning && adBubbleReady) ||
+          Boolean(arrivalBubble)
         }
         onToggleOpen={handleToggleFileDrawer}
         onClose={() => setFileDrawerOpen(false)}
@@ -1240,13 +1347,16 @@ export default function App() {
         missedReminders={remindersSnapshot.missedReminders}
         antiDistractionWarning={activeAdWarning}
         antiDistractionReadyToShow={adBubbleReady}
+        arrivalBubble={arrivalBubble}
         petAnchor={petOverlayAnchor}
         signpostAnchor={signpostAnchor}
         toastVisible={Boolean(breakSnapshot.pendingNotification)}
         onDismissBubble={(id) => void handleDismissReminderBubble(id)}
         onDismissAntiDistraction={(opts) => void handleDismissAntiDistractionWarning(opts)}
+        onDismissArrivalBubble={handleDismissArrivalBubble}
         onAcknowledgeMissed={(id) => void handleAcknowledgeMissedReminder(id)}
         onInteractiveHoverChange={setReminderBubbleHovered}
+        onArrivalBubbleHoverChange={handleArrivalBubbleHoverChange}
       />
 
       <BreakNotificationToast

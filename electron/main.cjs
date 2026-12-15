@@ -22,6 +22,7 @@ const { createSystemTray } = require('./tray.cjs');
 const { createRemindersService } = require('./reminders.cjs');
 const { createFileDrawerService } = require('./fileDrawer.cjs');
 const { createAntiDistractionService } = require('./antiDistraction.cjs');
+const { createFirstArrivalService } = require('./firstArrival.cjs');
 
 function getBreakStateFilePath() {
   return path.join(app.getPath('userData'), 'break-together-state.json');
@@ -61,7 +62,7 @@ function saveBreakStateFile(payload) {
 }
 
 // 1. Ensure writable cache & userData paths BEFORE app ready
-configureAppPaths(app);
+const appPaths = configureAppPaths(app);
 
 // 2. Enforce reliable single-instance lock
 const hasLock = acquireSingleInstance(app, () => {
@@ -73,6 +74,7 @@ if (hasLock) {
   let remindersService = null;
   let fileDrawerService = null;
   let antiDistractionService = null;
+  let firstArrivalService = null;
   let isQuitting = false;
 
   app.whenReady().then(() => {
@@ -137,6 +139,12 @@ if (hasLock) {
       log: logMessage,
     });
     void antiDistractionService.init();
+
+    firstArrivalService = createFirstArrivalService({
+      app,
+      preExistingFootprint: appPaths.preExistingFootprint,
+      log: logMessage,
+    });
 
     win.on('restore', () => {
       remindersService?.tickNow();
@@ -217,6 +225,14 @@ if (hasLock) {
 
     ipcMain.handle('ponpon:save-break-state', (_event, payload) => {
       return saveBreakStateFile(payload);
+    });
+
+    ipcMain.handle('ponpon:first-arrival-get', () => {
+      return firstArrivalService?.getSnapshot() ?? null;
+    });
+
+    ipcMain.handle('ponpon:first-arrival-update', (_event, patch) => {
+      return firstArrivalService?.updateProgress(patch && typeof patch === 'object' ? patch : {}) ?? null;
     });
 
     ipcMain.handle('ponpon:reminders-get', () => {

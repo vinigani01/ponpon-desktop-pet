@@ -3,6 +3,7 @@
 const fs = require('fs');
 const os = require('os');
 const path = require('path');
+const { detectPriorUserDataFootprint } = require('./firstArrival.cjs');
 
 let logFilePath = null;
 
@@ -55,6 +56,9 @@ function configureAppPaths(app) {
     }
   }
 
+  // Must run BEFORE creating SessionData/DiskCache/Logs or writing startup.log
+  const preExistingFootprint = detectPriorUserDataFootprint(chosenUserData);
+
   const sessionDir = path.join(chosenUserData, 'SessionData');
   const cacheDir = path.join(chosenUserData, 'DiskCache');
   const logsDir = path.join(chosenUserData, 'Logs');
@@ -73,6 +77,7 @@ function configureAppPaths(app) {
     userData: chosenUserData,
     sessionDir,
     cacheDir,
+    preExistingFootprint,
     node: process.version,
     electron: process.versions.electron,
     chrome: process.versions.chrome,
@@ -80,7 +85,7 @@ function configureAppPaths(app) {
     arch: process.arch,
   });
 
-  return { chosenUserData, sessionDir, cacheDir, logsDir };
+  return { chosenUserData, sessionDir, cacheDir, logsDir, preExistingFootprint };
 }
 
 /**

@@ -54,6 +54,12 @@ contextBridge.exposeInMainWorld('ponponDesktop', {
   saveBreakState(payload) {
     return ipcRenderer.invoke('ponpon:save-break-state', payload);
   },
+  getFirstArrivalState() {
+    return ipcRenderer.invoke('ponpon:first-arrival-get');
+  },
+  updateFirstArrivalState(patch) {
+    return ipcRenderer.invoke('ponpon:first-arrival-update', patch);
+  },
   getReminders() {
     return ipcRenderer.invoke('ponpon:reminders-get');
   },

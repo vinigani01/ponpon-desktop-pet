@@ -250,6 +250,8 @@ export interface DesktopBridge {
   requestAction: (action: string, value?: unknown) => void;
   loadBreakState?: () => Promise<unknown>;
   saveBreakState?: (payload: Record<string, unknown>) => Promise<boolean>;
+  getFirstArrivalState?: () => Promise<unknown>;
+  updateFirstArrivalState?: (patch: Record<string, unknown>) => Promise<unknown>;
   getReminders?: () => Promise<unknown>;
   createReminder?: (payload: Record<string, unknown>) => Promise<unknown>;
   updateReminder?: (payload: Record<string, unknown>) => Promise<unknown>;

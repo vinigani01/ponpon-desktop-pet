@@ -3,6 +3,7 @@ import { Bell, Clock, ShieldAlert, X } from 'lucide-react';
 import { formatAllowanceLabel } from '../antiDistraction/dialogue';
 import type { AntiDistractionWarningBubble } from '../antiDistraction/types';
 import type { SignpostAnchor } from '../breakTogether/signpostAnchor';
+import type { FirstArrivalBubble } from '../firstArrival/types';
 import { chooseMissedNoteLayout, chooseReminderBubbleLayout } from '../reminders/bubblePlacement';
 import type { PetOverlayAnchor, ReminderBubbleItem, ReminderItem } from '../reminders/types';
 import { formatReminderDisplayDateTime } from '../reminders/validation';
@@ -12,13 +13,16 @@ interface ReminderSpeechBubbleProps {
   missedReminders: ReminderItem[];
   antiDistractionWarning?: AntiDistractionWarningBubble | null;
   antiDistractionReadyToShow?: boolean;
+  arrivalBubble?: FirstArrivalBubble | null;
   petAnchor: PetOverlayAnchor;
   signpostAnchor: SignpostAnchor;
   toastVisible: boolean;
   onDismissBubble: (bubbleId: string) => void;
   onDismissAntiDistraction?: (options?: { id?: string; muteForToday?: boolean }) => void;
+  onDismissArrivalBubble?: () => void;
   onAcknowledgeMissed: (id?: string) => void;
   onInteractiveHoverChange?: (hovering: boolean) => void;
+  onArrivalBubbleHoverChange?: (hovering: boolean) => void;
 }
 
 export const ReminderSpeechBubble: React.FC<ReminderSpeechBubbleProps> = ({
@@ -26,22 +30,28 @@ export const ReminderSpeechBubble: React.FC<ReminderSpeechBubbleProps> = ({
   missedReminders,
   antiDistractionWarning = null,
   antiDistractionReadyToShow = true,
+  arrivalBubble = null,
   petAnchor,
   signpostAnchor,
   toastVisible,
   onDismissBubble,
   onDismissAntiDistraction,
+  onDismissArrivalBubble,
   onAcknowledgeMissed,
   onInteractiveHoverChange,
+  onArrivalBubbleHoverChange,
 }) => {
   const showAntiDistraction = Boolean(antiDistractionWarning && antiDistractionReadyToShow);
   const currentBubble = showAntiDistraction ? null : (activeBubbles[0] ?? null);
+  const currentArrivalBubble = !showAntiDistraction && !currentBubble ? arrivalBubble : null;
   const activeKey = showAntiDistraction
     ? `ad:${antiDistractionWarning!.id}`
     : currentBubble
     ? `rem:${currentBubble.id}`
+    : currentArrivalBubble
+    ? `arr:${currentArrivalBubble.id}`
     : null;
-  const bubbleVisible = Boolean((showAntiDistraction || currentBubble) && petAnchor.visible);
+  const bubbleVisible = Boolean((showAntiDistraction || currentBubble || currentArrivalBubble) && petAnchor.visible);
   const missedVisible = Boolean(missedReminders.length > 0 && petAnchor.visible);
 
   const [bubbleShown, setBubbleShown] = useState(false);
@@ -90,10 +100,15 @@ export const ReminderSpeechBubble: React.FC<ReminderSpeechBubbleProps> = ({
   }, [bubbleHovered, missedHovered, missedExpanded, missedVisible, onInteractiveHoverChange]);
 
   useEffect(() => {
+    onArrivalBubbleHoverChange?.(Boolean(currentArrivalBubble && bubbleHovered));
+  }, [currentArrivalBubble, bubbleHovered, onArrivalBubbleHoverChange]);
+
+  useEffect(() => {
     return () => {
       onInteractiveHoverChange?.(false);
+      onArrivalBubbleHoverChange?.(false);
     };
-  }, [onInteractiveHoverChange]);
+  }, [onInteractiveHoverChange, onArrivalBubbleHoverChange]);
 
   useEffect(() => {
     if (!missedVisible) {
@@ -169,7 +184,7 @@ export const ReminderSpeechBubble: React.FC<ReminderSpeechBubbleProps> = ({
       return () => ro.disconnect();
     }
     return undefined;
-  }, [bubbleVisible, activeKey, currentBubble?.title, antiDistractionWarning?.message]);
+  }, [bubbleVisible, activeKey, currentBubble?.title, antiDistractionWarning?.message, currentArrivalBubble?.text]);
 
   // Smooth RAF positioning loop decoupled from Ponpon's transform
   useEffect(() => {
@@ -274,8 +289,8 @@ export const ReminderSpeechBubble: React.FC<ReminderSpeechBubbleProps> = ({
 
   return (
     <>
-      {/* Active Reminder or Anti-Distraction Warning Speech Bubble */}
-      {bubbleVisible && (showAntiDistraction ? antiDistractionWarning : currentBubble) && initialBubbleLayout && (
+      {/* Active Reminder, Anti-Distraction Warning, or First-Arrival Speech Bubble */}
+      {bubbleVisible && (showAntiDistraction ? antiDistractionWarning : currentBubble || currentArrivalBubble) && initialBubbleLayout && (
         <div
           ref={bubbleContainerRef}
           data-ponpon-interactive="true"
@@ -387,58 +402,77 @@ export const ReminderSpeechBubble: React.FC<ReminderSpeechBubbleProps> = ({
                   </button>
                 </div>
               </>
-            ) : (
-              currentBubble && (
-                <>
-                  <div className="flex items-start justify-between gap-2 mb-1">
-                    <div className="flex items-center gap-1.5 min-w-0">
-                      {currentBubble.kind === 'early' ? (
-                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#f5e3c1] text-[#784b24] text-[10px] font-semibold">
-                          <Clock className="w-2.5 h-2.5" />
-                          Upcoming · {currentBubble.earlyMinutes}m
-                        </span>
-                      ) : (
-                        <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#885830]">
-                          <Bell className="w-3 h-3" />
-                          Reminder
-                        </span>
-                      )}
-                      {activeBubbles.length > 1 && (
-                        <span className="text-[10px] text-[#7b6755] font-medium tabular-nums">
-                          1/{activeBubbles.length}
-                        </span>
-                      )}
-                    </div>
-
-                    <button
-                      type="button"
-                      onClick={() => onDismissBubble(currentBubble.id)}
-                      aria-label="Dismiss reminder"
-                      className="p-0.5 rounded-md text-[#7b6755] hover:text-[#2e2117] hover:bg-[#5c4635]/10 cursor-pointer shrink-0 transition-colors"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
+            ) : currentBubble ? (
+              <>
+                <div className="flex items-start justify-between gap-2 mb-1">
+                  <div className="flex items-center gap-1.5 min-w-0">
+                    {currentBubble.kind === 'early' ? (
+                      <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-md bg-[#f5e3c1] text-[#784b24] text-[10px] font-semibold">
+                        <Clock className="w-2.5 h-2.5" />
+                        Upcoming · {currentBubble.earlyMinutes}m
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 text-[10px] font-semibold uppercase tracking-wider text-[#885830]">
+                        <Bell className="w-3 h-3" />
+                        Reminder
+                      </span>
+                    )}
+                    {activeBubbles.length > 1 && (
+                      <span className="text-[10px] text-[#7b6755] font-medium tabular-nums">
+                        1/{activeBubbles.length}
+                      </span>
+                    )}
                   </div>
 
-                  <p className="text-[13px] font-medium leading-snug text-[#2d2017] break-words whitespace-pre-wrap max-h-40 overflow-y-auto">
-                    {currentBubble.title}
-                  </p>
+                  <button
+                    type="button"
+                    onClick={() => onDismissBubble(currentBubble.id)}
+                    aria-label="Dismiss reminder"
+                    className="p-0.5 rounded-md text-[#7b6755] hover:text-[#2e2117] hover:bg-[#5c4635]/10 cursor-pointer shrink-0 transition-colors"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                  </button>
+                </div>
 
-                  <div className="mt-2 flex items-center justify-between gap-3 pt-1 border-t border-[#5c4635]/10">
-                    <span className="text-[10px] text-[#7b6755]">
-                      {new Date(currentBubble.scheduledAtMs).toLocaleTimeString([], {
-                        hour: 'numeric',
-                        minute: '2-digit',
-                      })}
+                <p className="text-[13px] font-medium leading-snug text-[#2d2017] break-words whitespace-pre-wrap max-h-40 overflow-y-auto">
+                  {currentBubble.title}
+                </p>
+
+                <div className="mt-2 flex items-center justify-between gap-3 pt-1 border-t border-[#5c4635]/10">
+                  <span className="text-[10px] text-[#7b6755]">
+                    {new Date(currentBubble.scheduledAtMs).toLocaleTimeString([], {
+                      hour: 'numeric',
+                      minute: '2-digit',
+                    })}
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => onDismissBubble(currentBubble.id)}
+                    className="px-2 py-0.5 rounded-md bg-[#efe0c5] hover:bg-[#e7d1ac] text-[#473323] text-[11px] font-semibold cursor-pointer transition-colors"
+                  >
+                    Dismiss
+                  </button>
+                </div>
+              </>
+            ) : (
+              currentArrivalBubble && (
+                <>
+                  <div className="flex items-start justify-between gap-3 mb-0.5">
+                    <span className="text-[10px] font-semibold uppercase tracking-wider text-[#885830]">
+                      Ponpon
                     </span>
                     <button
                       type="button"
-                      onClick={() => onDismissBubble(currentBubble.id)}
-                      className="px-2 py-0.5 rounded-md bg-[#efe0c5] hover:bg-[#e7d1ac] text-[#473323] text-[11px] font-semibold cursor-pointer transition-colors"
+                      onClick={() => onDismissArrivalBubble?.()}
+                      aria-label="Dismiss Ponpon speech bubble"
+                      className="p-0.5 -mr-1 -mt-0.5 rounded-md text-[#7b6755] hover:text-[#2e2117] hover:bg-[#5c4635]/10 cursor-pointer shrink-0 transition-colors"
                     >
-                      Dismiss
+                      <X className="w-3 h-3" />
                     </button>
                   </div>
+                  <p className="text-[13.5px] font-medium leading-snug text-[#2d2017] break-words">
+                    {currentArrivalBubble.text}
+                  </p>
                 </>
               )
             )}

@@ -29,6 +29,7 @@ test('All Electron CommonJS modules pass Node syntax verification', () => {
     'electron/antiDistractionCore.cjs',
     'electron/antiDistractionBridge.cjs',
     'electron/antiDistraction.cjs',
+    'electron/firstArrival.cjs',
   ];
   for (const f of files) {
     assert.ok(fs.existsSync(path.resolve(f)), `Missing Electron file ${f}`);
@@ -70,6 +71,9 @@ test('package.json defines electron-builder Windows NSIS installer configuration
   assert.equal(pkg.build?.appId, 'com.ponpon.desktop.pet');
   assert.equal(pkg.build?.win?.icon, 'assets/icon.ico');
   assert.ok(pkg.build?.nsis, 'nsis installer configuration must exist');
+  assert.equal(pkg.build?.nsis?.deleteAppDataOnUninstall, false, 'NSIS must preserve per-user AppData across upgrades/reinstalls');
+  assert.equal(pkg.build?.nsis?.include, 'build/installer.nsh', 'NSIS custom upgrade hooks include must exist');
+  assert.ok(fs.existsSync(path.resolve('build/installer.nsh')), 'build/installer.nsh must exist');
 });
 
 test('Electron lifecycle disables neither hardware acceleration nor context isolation', () => {
