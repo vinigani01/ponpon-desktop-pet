@@ -185,7 +185,7 @@ Break Together turns Ponpon into a calm, completely silent desk companion for si
 
 ## Troubleshooting
 
-- **`npm ci` fails because `package-lock.json` is out of sync:** Run `npm install --package-lock-only` locally after changing dependencies in `package.json`, commit the updated `package-lock.json`, and push again.
+- **`npm ci` fails or `npm run lint` throws `Unable to resolve @typescript/typescript-win32-x64` on Windows:** `package-lock.json` lost cross-platform `optionalDependencies` if updated incrementally on Linux. Regenerate a clean cross-platform lockfile from `package.json` (`Remove-Item package-lock.json; npm install --package-lock-only --ignore-scripts`), commit `package-lock.json`, and push again.
 - **GitHub Actions fails downloading Electron or building NSIS:** Transient network issues downloading the Electron binary mirror usually clear on **Re-run failed jobs**. Confirm `build/installer.nsh`, `assets/icon.ico`, and `assets/icon.png` are committed (check `.gitignore` does not exclude `build/`).
 - **Release workflow fails on tag validation:** Ensure the pushed git tag starts with `v` followed by the exact version in `package.json` (for example, `package.json` `"version": "1.0.0"` -> `git tag v1.0.0`).
 - **Release workflow fails uploading release assets (403 Resource not accessible by integration):** Verify **Repository Settings -> Actions -> General -> Workflow permissions** allows `contents: write` for workflows.

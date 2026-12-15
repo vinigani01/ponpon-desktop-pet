@@ -18,6 +18,27 @@ test('.gitignore preserves build/installer.nsh and ignores release outputs', () 
   assert.ok(fs.existsSync(path.resolve('build/installer.nsh')), 'build/installer.nsh must exist on disk');
 });
 
+test('package-lock.json includes Windows x64 optional dependencies required by windows-latest CI', () => {
+  const lock = JSON.parse(fs.readFileSync(path.resolve('package-lock.json'), 'utf8'));
+  const pkgs = lock.packages || {};
+  const missingWin32X64 = [];
+
+  for (const entry of Object.values(pkgs)) {
+    if (!entry?.optionalDependencies) continue;
+    for (const depName of Object.keys(entry.optionalDependencies)) {
+      if (depName.includes('win32') && !depName.includes('arm64') && !pkgs[`node_modules/${depName}`]) {
+        missingWin32X64.push(depName);
+      }
+    }
+  }
+
+  assert.deepEqual(missingWin32X64, [], 'package-lock.json must retain all win32-x64 optionalDependencies');
+  assert.ok(pkgs['node_modules/@typescript/typescript-win32-x64'], '@typescript/typescript-win32-x64 must be locked');
+  assert.ok(pkgs['node_modules/@rolldown/binding-win32-x64-msvc'], '@rolldown/binding-win32-x64-msvc must be locked');
+  assert.ok(pkgs['node_modules/@tailwindcss/oxide-win32-x64-msvc'], '@tailwindcss/oxide-win32-x64-msvc must be locked');
+  assert.ok(pkgs['node_modules/lightningcss-win32-x64-msvc'], 'lightningcss-win32-x64-msvc must be locked');
+});
+
 test('package.json defines predictable Windows NSIS & Portable packaging metadata', () => {
   const pkg = JSON.parse(fs.readFileSync(path.resolve('package.json'), 'utf8'));
   assert.equal(pkg.build?.executableName, 'Ponpon');
